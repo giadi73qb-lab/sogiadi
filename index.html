@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Gia Di · Sổ nhập hàng</title>
+<meta name="theme-color" content="#593012">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Gia Di">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  /* Khung bọc: app Apps Script chiếm trọn màn hình, màn chờ có logo khi đang tải */
+  :root{--brand:#593012;--brand2:#3f210b;--y:#fdcf0a;--ink:#fff}
+  html,body{margin:0;height:100%;background:var(--brand);overflow:hidden;font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif}
+  #app{position:fixed;left:0;right:0;top:0;bottom:0;width:100%;height:100%;border:0;display:block;background:#fbf5ec}
+  #probe{position:fixed;visibility:hidden;padding-bottom:env(safe-area-inset-bottom,0px)}
+  #splash{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;color:var(--ink);
+    background:radial-gradient(420px 320px at 85% 0%,rgb(253 207 10 / .22),transparent 70%),linear-gradient(160deg,#6b3a17,var(--brand) 45%,var(--brand2));
+    transition:opacity .45s ease,visibility .45s}
+  #splash.done{opacity:0;visibility:hidden}
+  #splash img{width:112px;height:112px;border-radius:28px;box-shadow:0 0 0 3px var(--y),0 14px 34px rgb(0 0 0 / .35);animation:float 3s ease-in-out infinite}
+  #splash b{font-size:20px;letter-spacing:.02em}
+  #splash b em{font-style:normal;color:var(--y)}
+  #msg{font-size:14px;opacity:.85;min-height:20px;text-align:center;padding:0 24px;line-height:1.5}
+  .dots{display:flex;gap:7px}
+  .dots i{width:9px;height:9px;border-radius:50%;background:var(--y);animation:dot 1s ease-in-out infinite}
+  .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+  #retry{display:none;border:0;border-radius:14px;padding:12px 22px;font-family:inherit;font-weight:600;font-size:15px;background:var(--y);color:#2b1a0e;cursor:pointer}
+  #splash.err .dots{display:none}#splash.err #retry{display:block}
+  @keyframes float{50%{transform:translateY(-8px)}}
+  @keyframes dot{0%,100%{transform:scale(.6);opacity:.5}50%{transform:scale(1);opacity:1}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  /* Thẻ hướng dẫn: mở từ Zalo, cài lên màn hình */
+  #guide{position:fixed;inset:0;z-index:6;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px 16px;
+    background:radial-gradient(420px 320px at 85% 0%,rgb(253 207 10 / .22),transparent 70%),linear-gradient(160deg,#6b3a17,var(--brand) 45%,var(--brand2))}
+  #guide[hidden]{display:none}
+  .gc{width:100%;max-width:380px;background:#fff;color:#2b1a0e;border-radius:24px;padding:26px 20px 22px;text-align:center;box-shadow:0 20px 60px rgb(0 0 0 / .35)}
+  .gc img{width:84px;height:84px;border-radius:22px;box-shadow:0 0 0 3px var(--y);margin-top:-4px}
+  .gc h1{font-size:19px;margin:14px 0 6px}
+  .gc p{margin:0 0 14px;color:#76604f;font-size:14.5px;line-height:1.5}
+  .gc ol{text-align:left;margin:0 0 16px;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:10px}
+  .gc li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;font-size:14.5px;line-height:1.45}
+  .gc li::before{content:counter(s);width:28px;height:28px;border-radius:50%;background:var(--y);display:grid;place-items:center;font-weight:700;font-size:13px}
+  .gc .share{width:18px;height:18px;vertical-align:-3px}
+  .gb{display:block;width:100%;border:0;border-radius:14px;padding:13px 16px;font-family:inherit;font-weight:700;font-size:15.5px;cursor:pointer;text-decoration:none;margin-top:8px}
+  .gb[hidden]{display:none}
+  .gc,.gc *{box-sizing:border-box}
+  .gb.p{background:var(--brand);color:#fff}
+  .gb.s{background:#f3e3c9;color:#2b1a0e}
+  .gc small{display:block;margin-top:12px;color:#76604f;font-size:12.5px;line-height:1.45;word-break:break-all}
+</style>
+</head>
+<body>
+<iframe id="app" title="Sổ nhập hàng Gia Di" allow="camera; clipboard-write; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>
+<div id="probe"></div>
+<div id="splash" role="status">
+  <img src="icons/icon-192.png" alt="">
+  <b>Bún đậu <em>Gia Di</em></b>
+  <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div id="msg">Đang mở sổ nhập hàng…</div>
+  <button id="retry" type="button">Thử lại</button>
+</div>
+<div id="guide" hidden><div class="gc">
+  <img src="icons/icon-192.png" alt="Gia Di">
+  <h1 id="g-h"></h1>
+  <p id="g-p"></p>
+  <ol id="g-steps"></ol>
+  <button class="gb p" id="g-install" type="button" hidden>Cài app lên màn hình</button>
+  <a class="gb p" id="g-go" hidden>Mở bằng trình duyệt</a>
+  <button class="gb s" id="g-copy" type="button" hidden>Sao chép link</button>
+  <button class="gb s" id="g-open" type="button">Mở sổ luôn</button>
+  <small id="g-link"></small>
+</div></div>
+<script>
+/* Địa chỉ web app Apps Script (bản triển khai chính). Triển khai phiên bản mới thì địa chỉ này giữ nguyên. */
+var EXEC = 'https://script.google.com/macros/s/AKfycbyFjuujR6h-8G5ii9aJNtlu1OdBZHnsD3zJCKkIGVw3swS85Ovh0_-EQ2-bjEw14vab/exec';
+var frame = document.getElementById('app'), splash = document.getElementById('splash'), msg = document.getElementById('msg');
+var slowT, t0;
+
+function insets(){ return {type:'gd-insets', bottom: parseFloat(getComputedStyle(document.getElementById('probe')).paddingBottom) || 0}; }
+function send(w, d, depth){ try{ w.postMessage(d, '*'); }catch(e){} if(depth <= 0) return; try{ for(var i = 0; i < w.frames.length; i++) send(w.frames[i], d, depth - 1); }catch(e){} }
+function pushInsets(){ if(frame.contentWindow) send(frame.contentWindow, insets(), 3); }
+
+function openApp(){
+  splash.classList.remove('done', 'err');
+  if(navigator.onLine === false){ fail('Điện thoại đang mất mạng. Bật Wi-Fi hoặc 4G rồi bấm Thử lại.'); return; }
+  msg.textContent = 'Đang mở sổ nhập hàng…';
+  t0 = Date.now();
+  clearTimeout(slowT);
+  slowT = setTimeout(function(){ msg.textContent = 'Mạng hơi chậm, chờ thêm chút nhé…'; }, 8000);
+  setTimeout(function(){ if(!splash.classList.contains('done')) fail('Mở sổ quá lâu. Kiểm tra mạng rồi bấm Thử lại.'); }, 30000);
+  frame.src = EXEC + (EXEC.indexOf('?') < 0 ? '?' : '&') + 'v=' + Date.now();
+}
+function fail(t){ clearTimeout(slowT); msg.textContent = t; splash.classList.add('err'); }
+
+frame.addEventListener('load', function(){
+  if(!frame.src) return;
+  clearTimeout(slowT);
+  /* Apps Script tải thêm khung bên trong; chờ thêm một nhịp cho app vẽ xong rồi mới tắt màn chờ */
+  setTimeout(function(){ splash.classList.add('done'); }, Math.max(0, 900 - (Date.now() - t0)) + 400);
+  [300, 1000, 2500, 5000, 9000].forEach(function(ms){ setTimeout(pushInsets, ms); });
+});
+window.addEventListener('resize', pushInsets);
+window.addEventListener('orientationchange', function(){ setTimeout(pushInsets, 400); });
+window.addEventListener('online', function(){ if(splash.classList.contains('err')) openApp(); });
+document.getElementById('retry').addEventListener("click", openApp);
+
+/* Mở lại app sau khi để nền lâu (trên 30 phút) thì tải lại để lấy dữ liệu mới */
+var hiddenAt = 0;
+document.addEventListener('visibilitychange', function(){
+  if(document.hidden){ hiddenAt = Date.now(); return; }
+  if(hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000) openApp();
+  else pushInsets();
+});
+
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
+
+/* ---------- Mở từ Zalo / cài lên màn hình ---------- */
+var ua = navigator.userAgent || '', q = location.search;
+var ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+var android = /Android/i.test(ua);
+var inApp = /Zalo|FBAN|FBAV|FB_IAB|Instagram|Line\/|Messenger|TikTok|Telegram|MicroMessenger/i.test(ua) || (android && /; wv\)/.test(ua));
+var standalone = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+var wantInstall = /[?&]cai=1/.test(q) && !standalone;
+var here = location.origin + location.pathname + (wantInstall ? '?cai=1' : '');
+var SHARE = '<svg class="share" viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>';
+var deferred = null;
+function $(id){ return document.getElementById(id); }
+function guide(h, p, steps){
+  $('g-h').textContent = h; $('g-p').textContent = p;
+  $('g-steps').innerHTML = steps.map(function(s){ return '<li><span>' + s + '</span></li>'; }).join('');
+  $('g-link').textContent = here;
+  $('guide').hidden = false;
+}
+$('g-open').addEventListener('click', function(){ $('guide').hidden = true; openApp(); });
+$('g-copy').addEventListener('click', function(){
+  var b = this;
+  function ok(){ b.textContent = 'Đã sao chép link'; }
+  if(navigator.clipboard) navigator.clipboard.writeText(here).then(ok, function(){ prompt('Sao chép link này:', here); });
+  else prompt('Sao chép link này:', here);
+});
+window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; if(!$('guide').hidden) $('g-install').hidden = false; });
+$('g-install').addEventListener('click', function(){ if(!deferred) return; deferred.prompt(); deferred.userChoice.then(function(){ deferred = null; $('g-install').hidden = true; }); });
+
+if(inApp && (ios || android)){
+  var go = $('g-go'); go.hidden = false; $('g-copy').hidden = false;
+  if(ios){ go.href = 'x-safari-' + here; go.textContent = 'Mở bằng Safari'; }
+  else { go.href = 'intent://' + here.replace(/^https:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end'; go.textContent = 'Mở bằng Chrome'; }
+  guide('Mở bằng ' + (ios ? 'Safari' : 'Chrome'), 'Zalo không cài được app lên màn hình. Mở link này bằng ' + (ios ? 'Safari' : 'Chrome') + ' để dùng đầy đủ.',
+    ['Bấm nút <b>Mở bằng ' + (ios ? 'Safari' : 'Chrome') + '</b> bên dưới.',
+     'Nếu không được: bấm dấu <b>' + (ios ? '⋯' : '⋮') + '</b> ở góc màn hình Zalo → <b>Mở bằng trình duyệt</b>.',
+     'Hoặc bấm <b>Sao chép link</b>, mở ' + (ios ? 'Safari' : 'Chrome') + ' rồi dán vào thanh địa chỉ.']);
+}else if(wantInstall){
+  guide('Cài app Sổ Gia Di', 'Làm 1 lần, khoảng 1 phút. Sau đó bấm biểu tượng Gia Di là vào thẳng sổ, toàn màn hình.',
+    ios ? ['Bấm nút <b>Chia sẻ</b> ' + SHARE + ' ở thanh dưới cùng của Safari.', 'Kéo lên, chọn <b>Thêm vào MH chính</b>.', 'Bấm <b>Thêm</b>. Biểu tượng <b>Gia Di</b> có logo hiện trên màn hình.', 'Mở biểu tượng đó, đăng nhập 1 lần, để dấu <b>Ghi nhớ</b>.']
+    : android ? ['Bấm nút <b>Cài app lên màn hình</b> bên dưới (nếu có). Không có thì bấm <b>⋮</b> góc trên Chrome.', 'Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.', 'Bấm <b>Cài đặt</b>. Biểu tượng <b>Gia Di</b> có logo hiện trên màn hình.', 'Mở biểu tượng đó, đăng nhập 1 lần, để dấu <b>Ghi nhớ</b>.']
+    : ['Mở link này trên điện thoại bằng <b>Safari</b> (iPhone) hoặc <b>Chrome</b> (Android).', 'iPhone: <b>Chia sẻ</b> ' + SHARE + ' → <b>Thêm vào MH chính</b>. Android: <b>⋮</b> → <b>Cài đặt ứng dụng</b>.']);
+  if(deferred) $('g-install').hidden = false;
+}else{
+  openApp();
+}
+</script>
+</body>
+</html>

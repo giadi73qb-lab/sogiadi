@@ -1,0 +1,15 @@
+📲 CÀI APP SỔ GIA DI LÊN ĐIỆN THOẠI
+
+Cả nhà cài app mới: có logo Gia Di, mở lên là vào thẳng sổ, toàn màn hình. Làm 1 lần, khoảng 1 phút.
+
+👉 Link cài app:
+https://giadi73qb-lab.github.io/sogiadi/?cai=1
+
+Cách cài:
+1. Bấm link trên. Nếu đang trong Zalo, bấm "Mở bằng Safari" (iPhone) / "Mở bằng Chrome" (Android).
+2. iPhone: nút Chia sẻ → Thêm vào MH chính → Thêm.
+   Android: bấm "Cài app lên màn hình" (hoặc ⋮ → Cài đặt ứng dụng).
+3. Mở biểu tượng "Gia Di", đăng nhập bằng tên + mã PIN, để dấu "Ghi nhớ".
+
+Ai đang có biểu tượng cũ thì bấm giữ → Xoá, rồi cài lại theo link trên.
+⚠ Mỗi người dùng PIN riêng, không đưa cho người khác.

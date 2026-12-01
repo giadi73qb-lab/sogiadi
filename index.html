@@ -88,7 +88,7 @@
 </style>
 </head>
 <body>
-<iframe id="app" title="Sổ nhập hàng Gia Di" allow="camera; clipboard-write; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>
+<iframe id="app" title="Sổ nhập hàng Gia Di" allow="camera; microphone; clipboard-write; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>
 <div id="probe"></div>
 <div id="splash" role="status">
   <canvas id="fx" aria-hidden="true"></canvas>
@@ -302,7 +302,28 @@ function startFx(){
 }
 startFx();
 
-function insets(){ return {type:'gd-insets', bottom: parseFloat(getComputedStyle(document.getElementById('probe')).paddingBottom) || 0}; }
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function insets(){ return {type:'gd-insets', mic: !!SR, bottom: parseFloat(getComputedStyle(document.getElementById('probe')).paddingBottom) || 0}; }
+/* Nghe giọng nói giúp app: khung Apps Script của Google không được cấp micro, nên app nhờ trang này nghe rồi gửi chữ về */
+var micRec = null;
+window.addEventListener('message', function(e){
+  var d = e.data;
+  if(!d || d.type !== 'gd-mic' || !e.source) return;
+  if(!/(^https:\/\/[a-z0-9-]+\.googleusercontent\.com$)|(^https:\/\/script\.google\.com$)/.test(e.origin)) return;
+  var src = e.source, org = e.origin;
+  function reply(o){ o.type = 'gd-mic'; try{ src.postMessage(o, org); }catch(x){} }
+  if(d.cmd === 'stop'){ if(micRec) try{ micRec.stop(); }catch(x){} return; }
+  if(d.cmd !== 'start') return;
+  if(!SR){ reply({ev:'err', err:'unsupported'}); return; }
+  if(micRec) try{ micRec.abort(); }catch(x){}
+  var r = new SR(), fin = '';
+  micRec = r; r.lang = 'vi-VN'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  r.onstart = function(){ reply({ev:'start'}); };
+  r.onresult = function(ev){ var it = ''; for(var i = ev.resultIndex; i < ev.results.length; i++){ var x = ev.results[i]; if(x.isFinal) fin += x[0].transcript; else it += x[0].transcript; } reply({ev:'part', text:(fin + it).trim()}); };
+  r.onerror = function(ev){ reply({ev:'err', err: ev.error || 'error'}); };
+  r.onend = function(){ if(micRec === r) micRec = null; reply({ev:'end', text: fin.trim()}); };
+  try{ r.start(); }catch(x){ micRec = null; reply({ev:'err', err:'start'}); }
+});
 function send(w, d, depth){ try{ w.postMessage(d, '*'); }catch(e){} if(depth <= 0) return; try{ for(var i = 0; i < w.frames.length; i++) send(w.frames[i], d, depth - 1); }catch(e){} }
 function pushInsets(){ if(frame.contentWindow) send(frame.contentWindow, insets(), 3); }
 

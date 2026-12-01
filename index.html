@@ -304,25 +304,73 @@ startFx();
 
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 function insets(){ return {type:'gd-insets', mic: !!SR, bottom: parseFloat(getComputedStyle(document.getElementById('probe')).paddingBottom) || 0}; }
-/* Nghe giọng nói giúp app: khung Apps Script của Google không được cấp micro, nên app nhờ trang này nghe rồi gửi chữ về */
-var micRec = null;
+/* Nghe giọng nói giúp app: khung Apps Script của Google không được cấp micro, nên app nhờ trang này.
+   Cách 1: nhận dạng giọng nói của trình duyệt (Chrome Android…). Cách 2 (iPhone, khi cách 1 không chạy): ghi âm WAV gửi về app, app nhờ Gemini chép thành chữ. */
+var micRec = null, micReply = null, srBroken = false, recSt = null;
+function micStopRec(send){
+  var R = recSt; recSt = null; if(!R) return;
+  clearInterval(R.timer);
+  try{ R.proc.disconnect(); R.src.disconnect(); }catch(x){}
+  try{ R.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(x){}
+  try{ R.ctx.close(); }catch(x){}
+  if(!send) return;
+  var n = R.len; if(n < R.rate * 0.4){ R.reply({ev:'err', err:'empty'}); return; }
+  var all = new Float32Array(n), o = 0; R.bufs.forEach(function(b){ all.set(b, o); o += b.length; });
+  var out = 16000, ratio = R.rate / out, m = Math.floor(n / ratio), pcm = new Int16Array(m);
+  for(var i = 0; i < m; i++){ var s0 = Math.floor(i * ratio), s1 = Math.min(n, Math.floor((i + 1) * ratio)), acc = 0; for(var j = s0; j < s1; j++) acc += all[j]; var v = acc / Math.max(1, s1 - s0); v = Math.max(-1, Math.min(1, v)); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+  var buf = new ArrayBuffer(44 + m * 2), dv = new DataView(buf);
+  function str(off, t){ for(var k = 0; k < t.length; k++) dv.setUint8(off + k, t.charCodeAt(k)); }
+  str(0, 'RIFF'); dv.setUint32(4, 36 + m * 2, true); str(8, 'WAVE'); str(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, out, true); dv.setUint32(28, out * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, m * 2, true);
+  new Int16Array(buf, 44).set(pcm);
+  var bytes = new Uint8Array(buf), bin = ''; for(var q = 0; q < bytes.length; q += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(q, q + 0x8000));
+  R.reply({ev:'audio', mime:'audio/wav', b64: btoa(bin)});
+}
+function micRecord(reply){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ reply({ev:'err', err:'unsupported'}); return; }
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var ctx = new AC(); try{ ctx.resume(); }catch(x){}
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}).then(function(stream){
+    try{ ctx.resume(); }catch(x){}
+    var src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+    var R = recSt = {ctx:ctx, stream:stream, src:src, proc:proc, bufs:[], len:0, rate:ctx.sampleRate, reply:reply, t0:Date.now(), voice:false, quiet:0};
+    proc.onaudioprocess = function(e){
+      if(recSt !== R) return;
+      var d = new Float32Array(e.inputBuffer.getChannelData(0)); R.bufs.push(d); R.len += d.length;
+      var sum = 0; for(var i = 0; i < d.length; i += 4) sum += d[i] * d[i]; var rms = Math.sqrt(sum / (d.length / 4));
+      if(rms > 0.025){ R.voice = true; R.quiet = 0; } else if(R.voice) R.quiet += d.length / R.rate;
+    };
+    src.connect(proc); proc.connect(ctx.destination);
+    R.timer = setInterval(function(){ var t = (Date.now() - R.t0) / 1000; if((R.voice && R.quiet > 1.6) || t > 25) micStopRec(true); else if(!R.voice && t > 8) { micStopRec(false); reply({ev:'err', err:'empty'}); } }, 250);
+    reply({ev:'rec'});
+  }).catch(function(err){ try{ ctx.close(); }catch(x){} reply({ev:'err', err: (err && err.name === 'NotAllowedError') ? 'denied' : (err && err.name === 'NotFoundError') ? 'nomic' : 'unsupported'}); });
+}
 window.addEventListener('message', function(e){
   var d = e.data;
   if(!d || d.type !== 'gd-mic' || !e.source) return;
   if(!/(^https:\/\/[a-z0-9-]+\.googleusercontent\.com$)|(^https:\/\/script\.google\.com$)/.test(e.origin)) return;
   var src = e.source, org = e.origin;
   function reply(o){ o.type = 'gd-mic'; try{ src.postMessage(o, org); }catch(x){} }
-  if(d.cmd === 'stop'){ if(micRec) try{ micRec.stop(); }catch(x){} return; }
+  if(d.cmd === 'stop' || d.cmd === 'cancel'){
+    if(recSt) micStopRec(d.cmd === 'stop');
+    if(micRec) try{ d.cmd === 'stop' ? micRec.stop() : micRec.abort(); }catch(x){}
+    return;
+  }
   if(d.cmd !== 'start') return;
-  if(!SR){ reply({ev:'err', err:'unsupported'}); return; }
+  if(recSt) micStopRec(false);
   if(micRec) try{ micRec.abort(); }catch(x){}
-  var r = new SR(), fin = '';
+  if(!SR || srBroken){ micRecord(reply); return; }
+  var r = new SR(), fin = '', got = false, fallback = false;
   micRec = r; r.lang = 'vi-VN'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
   r.onstart = function(){ reply({ev:'start'}); };
-  r.onresult = function(ev){ var it = ''; for(var i = ev.resultIndex; i < ev.results.length; i++){ var x = ev.results[i]; if(x.isFinal) fin += x[0].transcript; else it += x[0].transcript; } reply({ev:'part', text:(fin + it).trim()}); };
-  r.onerror = function(ev){ reply({ev:'err', err: ev.error || 'error'}); };
-  r.onend = function(){ if(micRec === r) micRec = null; reply({ev:'end', text: fin.trim()}); };
-  try{ r.start(); }catch(x){ micRec = null; reply({ev:'err', err:'start'}); }
+  r.onresult = function(ev){ got = true; var it = ''; for(var i = ev.resultIndex; i < ev.results.length; i++){ var x = ev.results[i]; if(x.isFinal) fin += x[0].transcript; else it += x[0].transcript; } reply({ev:'part', text:(fin + it).trim()}); };
+  r.onerror = function(ev){
+    var er = ev.error || 'error';
+    if(!got && er !== 'no-speech' && er !== 'aborted'){ srBroken = true; fallback = true; return; }
+    reply({ev:'err', err:er});
+  };
+  r.onend = function(){ if(micRec === r) micRec = null; if(fallback){ micRecord(reply); return; } reply({ev:'end', text: fin.trim()}); };
+  try{ r.start(); }catch(x){ micRec = null; srBroken = true; micRecord(reply); }
 });
 function send(w, d, depth){ try{ w.postMessage(d, '*'); }catch(e){} if(depth <= 0) return; try{ for(var i = 0; i < w.frames.length; i++) send(w.frames[i], d, depth - 1); }catch(e){} }
 function pushInsets(){ if(frame.contentWindow) send(frame.contentWindow, insets(), 3); }
